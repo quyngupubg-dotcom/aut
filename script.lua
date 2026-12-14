@@ -1,6 +1,6 @@
---[[ Waypoint Walker v3 - Delta Executor
-     Di chuyển mặc định (Humanoid:MoveTo) + auto-jump khi kẹt
-     GUI nhỏ gọn, resize + minimize
+--[[ Waypoint Walker v4 - Delta Executor
+     Mô phỏng joystick mobile: Humanoid:Move() liên tục theo hướng waypoint
+     GUI nhỏ gọn, resize + minimize + auto-jump khi kẹt
 ]]
 
 local Players = game:GetService("Players")
@@ -53,7 +53,7 @@ local okCore, coreGui = pcall(function() return game:GetService("CoreGui") end)
 GUI.Parent = okCore and coreGui or player:WaitForChild("PlayerGui")
 env.WaypointWalkerGui = GUI
 
--- ===== MAIN (thu nhỏ) =====
+-- ===== MAIN =====
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 250, 0, 340)
 main.Position = UDim2.new(0, 40, 0.5, -170)
@@ -64,7 +64,7 @@ main.Parent = GUI
 corner(main, 10)
 addStroke(main, C.border, 1)
 
--- ===== TITLE BAR =====
+-- TITLE BAR
 local titleBar = Instance.new("Frame")
 titleBar.Size = UDim2.new(1, 0, 0, 36)
 titleBar.BackgroundColor3 = C.bg2
@@ -120,7 +120,7 @@ minimizeBtn.ZIndex = 3
 minimizeBtn.Parent = titleBar
 corner(minimizeBtn, UDim.new(1, 0))
 
--- ===== SAVE BUTTON =====
+-- SAVE
 local saveBtn = Instance.new("TextButton")
 saveBtn.Size = UDim2.new(1, -20, 0, 34)
 saveBtn.Position = UDim2.new(0, 10, 0, 42)
@@ -133,7 +133,7 @@ saveBtn.BorderSizePixel = 0
 saveBtn.Parent = main
 corner(saveBtn, 7)
 
--- ===== LIST =====
+-- LIST
 local listFrame = Instance.new("ScrollingFrame")
 listFrame.Size = UDim2.new(1, -20, 1, -86)
 listFrame.Position = UDim2.new(0, 10, 0, 84)
@@ -168,7 +168,7 @@ emptyLabel.Font = Enum.Font.Gotham
 emptyLabel.TextSize = 11
 emptyLabel.Parent = listFrame
 
--- ===== START BUTTON =====
+-- START
 local startBtn = Instance.new("TextButton")
 startBtn.Size = UDim2.new(1, -20, 0, 38)
 startBtn.Position = UDim2.new(0, 10, 1, -78)
@@ -181,7 +181,7 @@ startBtn.BorderSizePixel = 0
 startBtn.Parent = main
 corner(startBtn, 7)
 
--- ===== CLEAR BUTTON =====
+-- CLEAR
 local clearBtn = Instance.new("TextButton")
 clearBtn.Size = UDim2.new(1, -20, 0, 26)
 clearBtn.Position = UDim2.new(0, 10, 1, -34)
@@ -194,7 +194,7 @@ clearBtn.BorderSizePixel = 0
 clearBtn.Parent = main
 corner(clearBtn, 7)
 
--- ===== RESIZE HANDLE =====
+-- RESIZE HANDLE
 local resizeHandle = Instance.new("Frame")
 resizeHandle.Size = UDim2.new(0, 20, 0, 20)
 resizeHandle.Position = UDim2.new(1, -20, 1, -20)
@@ -211,7 +211,7 @@ for i = 0, 2 do
     corner(dot, UDim.new(1, 0))
 end
 
--- ===== MINI BUTTON =====
+-- MINI BUTTON
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(0, 50, 0, 50)
 miniBtn.Position = UDim2.new(0, 40, 0.5, -170)
@@ -313,7 +313,6 @@ local function refreshList()
     updateEmptyState()
 end
 
--- Save
 saveBtn.MouseButton1Click:Connect(function()
     local char = player.Character
     if char and char:FindFirstChild("HumanoidRootPart") then
@@ -324,34 +323,44 @@ saveBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Clear
 clearBtn.MouseButton1Click:Connect(function()
     if isRunning then return end
     table.clear(waypoints)
     refreshList()
 end)
 
--- ===== DI CHUYỂN =====
-local function moveToPosition(humanoid, hrp, targetPos)
+-- ===== MÔ PHỎNG JOYSTICK: Humanoid:Move liên tục =====
+local function joystickMoveTo(humanoid, hrp, targetPos)
     if not humanoid or humanoid.Health <= 0 then return end
 
-    humanoid:MoveTo(targetPos)
-
-    local timeout = (targetPos - hrp.Position).Magnitude / math.max(humanoid.WalkSpeed, 1) + 8
     local startTime = os.clock()
+    local dist0 = (targetPos - hrp.Position).Magnitude
+    -- Timeout dự phòng (không giới hạn cứng để vẫn đi được đường dài)
+    local timeout = (dist0 / math.max(humanoid.WalkSpeed, 1)) + 15
+
     local lastPos = hrp.Position
     local stuckTime = 0
 
     while isRunning do
         if not hrp or not hrp.Parent then break end
         if humanoid.Health <= 0 then break end
-        if (hrp.Position - targetPos).Magnitude < 5 then break end
+
+        -- Vector hướng tới target (bỏ trục Y để không bay)
+        local delta = targetPos - hrp.Position
+        local flat = Vector3.new(delta.X, 0, delta.Z)
+
+        -- Đã tới đích?
+        if flat.Magnitude < 2 then break end
+        -- Quá thời gian? Thoát để khỏi kẹt vĩnh viễn
         if os.clock() - startTime > timeout then break end
 
-        -- Auto-jump khi bị kẹt (không nhúc nhích quá 1s)
-        if (hrp.Position - lastPos).Magnitude < 0.5 then
-            stuckTime = stuckTime + 0.15
-            if stuckTime > 1 then
+        -- ⭐ ĐÂY LÀ PHẦN JOYSTICK: kéo "cần điều khiển" theo hướng flat
+        humanoid:Move(flat.Unit, false)
+
+        -- Nếu hướng khác biệt lớn so với hướng hiện tại → jump (kẹt vật cản)
+        if (hrp.Position - lastPos).Magnitude < 0.2 then
+            stuckTime = stuckTime + 0.05
+            if stuckTime > 0.7 then
                 humanoid.Jump = true
                 stuckTime = 0
             end
@@ -360,12 +369,12 @@ local function moveToPosition(humanoid, hrp, targetPos)
         end
         lastPos = hrp.Position
 
-        task.wait(0.15)
+        task.wait(0.05)  -- cập nhật 20 lần/giây (đủ mượt để giống joystick)
     end
 
-    -- Dừng di chuyển
+    -- Nhả joystick về giữa (dừng)
     if humanoid then
-        humanoid:MoveTo(hrp.Position)
+        humanoid:Move(Vector3.zero, false)
     end
 end
 
@@ -377,9 +386,8 @@ local function stopRun()
     local char = player.Character
     if char then
         local humanoid = char:FindFirstChildOfClass("Humanoid")
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if humanoid and hrp then
-            humanoid:MoveTo(hrp.Position)
+        if humanoid then
+            humanoid:Move(Vector3.zero, false)
         end
     end
 end
@@ -410,7 +418,7 @@ startBtn.MouseButton1Click:Connect(function()
                 local humanoid = char:FindFirstChildOfClass("Humanoid")
                 local hrp = char:FindFirstChild("HumanoidRootPart")
                 if not humanoid or not hrp then break end
-                moveToPosition(humanoid, hrp, pos)
+                joystickMoveTo(humanoid, hrp, pos)
                 task.wait(0.1)
             end
         end
@@ -503,4 +511,4 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 refreshList()
-print("[Waypoint Walker v3] Loaded ✓ — Humanoid:MoveTo mode")
+print("[Waypoint Walker v4] Loaded ✓ — Joystick simulation mode")
